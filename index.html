@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Grafik</title>
+<style>
+:root{color-scheme:light dark;--bg:#f7f9fb;--fg:#14212b;--line:#d5dee6;--acc:#0b6e99}
+@media(prefers-color-scheme:dark){:root{--bg:#101a22;--fg:#dbe6ee;--line:#263743;--acc:#4cc3f0}}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{display:flex;flex-direction:column;background:var(--bg);color:var(--fg);font:14px "Segoe UI",system-ui,sans-serif;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+header{display:flex;flex-wrap:wrap;gap:8px;padding:8px;border-bottom:1px solid var(--line)}
+input,select,button{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:7px 10px}
+input{width:110px;text-transform:uppercase}
+button{cursor:pointer}
+.on{border-color:var(--acc);color:var(--acc)}
+details{position:relative}
+summary{cursor:pointer;border:1px solid var(--line);border-radius:6px;padding:7px 10px;list-style:none}
+.menu{position:absolute;z-index:5;top:110%;left:0;width:210px;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px;display:grid;gap:6px}
+.menu p{margin:4px 0;opacity:.7}
+#status{align-self:center;margin-left:auto}
+#chart{flex:1;min-height:0}
+</style>
+</head>
+<body>
+<header>
+  <input id="symbol" value="BTCUSDT" aria-label="Sembol (Enter ile aç)">
+  <select id="interval" aria-label="Zaman aralığı">
+    <option>1m</option><option>5m</option><option>15m</option><option selected>1h</option><option>4h</option><option>1d</option><option>1w</option>
+  </select>
+  <details>
+    <summary>İndikatörler</summary>
+    <div class="menu">
+      <p>Hazır</p>
+      <div id="builtin" style="display:grid;gap:6px"></div>
+      <p>Benimkiler</p>
+      <span>Henüz yok. Pine editörü eklenince burada listelenecek.</span>
+    </div>
+  </details>
+  <span id="status" role="status"></span>
+</header>
+<div id="chart"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/klinecharts@9.8.12/dist/umd/klinecharts.min.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const chart = klinecharts.init('chart');
+const dark = matchMedia('(prefers-color-scheme: dark)');
+const theme = () => chart.setStyles(dark.matches ? 'dark' : 'light');
+theme(); dark.addEventListener('change', theme);
+addEventListener('resize', () => chart.resize());
+
+// İndikatörler: main = mumların üstüne çizilir
+const LIST = {
+  EMA:  {main:true, calcParams:[9,21,50]},
+  MA:   {main:true, calcParams:[20,50,200]},
+  BOLL: {main:true},
+  VOL:  {},
+  RSI:  {calcParams:[14]},
+  MACD: {calcParams:[12,26,9]}
+};
+const active = {};            // ad -> panel id
+let saved = ['EMA','VOL'];
+try { saved = JSON.parse(localStorage.getItem('indicators')) || saved; } catch {}
+
+function toggle(name, btn) {
+  if (active[name]) {
+    chart.removeIndicator(active[name], name);
+    delete active[name];
+  } else {
+    const {main, calcParams} = LIST[name];
+    const conf = calcParams ? {name, calcParams} : {name};
+    active[name] = chart.createIndicator(conf, !!main, main ? {id:'candle_pane'} : undefined);
+  }
+  btn.classList.toggle('on', !!active[name]);
+  try { localStorage.setItem('indicators', JSON.stringify(Object.keys(active))); } catch {}
+}
+
+for (const name in LIST) {
+  const btn = document.createElement('button');
+  btn.textContent = name;
+  btn.onclick = () => toggle(name, btn);
+  $('builtin').append(btn);
+  if (saved.includes(name)) toggle(name, btn);
+}
+
+// Veri: Binance herkese açık uç noktaları
+let ws, run = 0;
+const bar = (t,o,h,l,c,v) => ({timestamp:t, open:+o, high:+h, low:+l, close:+c, volume:+v});
+
+async function load() {
+  const id = ++run;
+  const symbol = $('symbol').value.trim().toUpperCase();
+  const interval = $('interval').value;
+  ws?.close();
+  chart.clearData();
+  $('status').textContent = 'Yükleniyor…';
+  try {
+    const res = await fetch(`https://data-api.binance.vision/api/v3/klines?symbol=${encodeURIComponent(symbol)}&interval=${interval}&limit=1000`);
+    if (!res.ok) throw new Error();
+    const rows = await res.json();
+    if (id !== run) return;
+    chart.applyNewData(rows.map(r => bar(...r.slice(0,6))));
+    connect(id, symbol, interval);
+  } catch {
+    if (id === run) $('status').textContent = 'Veri alınamadı. Sembolü ve bağlantıyı kontrol et.';
+  }
+}
+
+function connect(id, symbol, interval) {
+  ws = new WebSocket(`wss://data-stream.binance.vision/ws/${symbol.toLowerCase()}@kline_${interval}`);
+  ws.onopen = () => $('status').textContent = 'Canlı';
+  ws.onmessage = e => {
+    if (id !== run) return;
+    const k = JSON.parse(e.data).k;
+    chart.updateData(bar(k.t,k.o,k.h,k.l,k.c,k.v));
+  };
+  // Kopunca veriyi baştan alır, arada boşluk kalmaz
+  ws.onclose = () => { if (id === run) { $('status').textContent = 'Yeniden bağlanıyor…'; setTimeout(() => id === run && load(), 3000); } };
+}
+
+$('symbol').onchange = load;
+$('interval').onchange = load;
+load();
+</script>
+</body>
+</html>
