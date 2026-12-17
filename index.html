@@ -20,7 +20,7 @@ summary{cursor:pointer;border:1px solid var(--line);border-radius:6px;padding:7p
 .menu{position:absolute;z-index:5;top:110%;left:0;width:210px;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px;display:grid;gap:6px}
 .menu p{margin:4px 0;opacity:.7}
 #status{align-self:center;margin-left:auto}
-#chart{flex:1;min-height:0}
+#chart{flex:1;min-height:0;touch-action:none;-webkit-user-select:none;user-select:none}
 </style>
 </head>
 <body>
@@ -50,6 +50,10 @@ const dark = matchMedia('(prefers-color-scheme: dark)');
 const theme = () => chart.setStyles(dark.matches ? 'dark' : 'light');
 theme(); dark.addEventListener('change', theme);
 addEventListener('resize', () => chart.resize());
+
+// Yakınlaştırma: tarayıcının kendi iki parmak hareketini kapat
+['gesturestart','gesturechange'].forEach(t => $('chart').addEventListener(t, e => e.preventDefault()));
+$('chart').addEventListener('touchmove', e => e.preventDefault(), {passive:false});
 
 // İndikatörler: main = mumların üstüne çizilir
 const LIST = {
